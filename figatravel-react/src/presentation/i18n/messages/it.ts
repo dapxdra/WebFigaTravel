@@ -295,6 +295,8 @@ export const it: Messages = {
     approvedText: 'La tua prenotazione è confermata.',
     failedTitle: 'Pagamento non approvato',
     failedText: 'Il pagamento è stato rifiutato. Riprova.',
+    pendingTitle: 'Pagamento in elaborazione',
+    pendingText: 'La tua banca sta ancora elaborando questo pagamento. La prenotazione verrà confermata automaticamente non appena sarà approvato, quindi non è necessario pagare di nuovo. Contattaci per qualsiasi domanda.',
   },
   legal: {
     eyebrow: 'NOTE LEGALI',

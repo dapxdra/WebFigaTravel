@@ -376,6 +376,45 @@ Tilopay exige registrar dominios de redirect en su panel, agrega ahi tu
 dominio de produccion y el de `localhost`; para previews de Vercel confirma
 con soporte de Tilopay (sac@tilopay.com) si aceptan comodines de dominio.
 
+### 6) Revision programada de pagos pendientes
+
+Si el banco pide autorizacion (3DS, revision del emisor) el pago puede
+aprobarse horas o dias despues, o el cliente puede no volver nunca a
+`/pago/respuesta`. Para que esas reservas igual terminen en `paid` (y se
+envien a FIGA), un job de `pg_cron` llama cada 30 minutos a
+`verify-tilopay-payment` con `{ "action": "reconcile" }`:
+
+- Revisa las reservas `pending` con mas de 15 minutos de antiguedad (hasta 50
+  por corrida) contra el endpoint `/consult` de Tilopay.
+- Si Tilopay aprobo un cargo que cubre el monto, la marca `paid`, guarda el
+  `tilopay_transaction_id` y la sincroniza con FIGA.
+- Solo la marca `failed` cuando lleva mas de 7 dias sin aprobarse. Un error
+  de Tilopay nunca cambia una fila. La pagina de respuesta ya no marca
+  `failed`: si el pago sigue en proceso muestra "Pago en proceso".
+
+Configuracion (una sola vez):
+
+```bash
+# Genera un secreto largo y aleatorio (p. ej. `openssl rand -hex 32`)
+supabase secrets set TILOPAY_RECONCILE_SECRET=<secreto>
+supabase functions deploy verify-tilopay-payment
+```
+
+En el SQL editor de Supabase crea los secretos de Vault (no los commitees):
+
+```sql
+select vault.create_secret('https://<project-ref>.supabase.co', 'project_url');
+select vault.create_secret('<anon key>', 'anon_key');
+select vault.create_secret('<el mismo TILOPAY_RECONCILE_SECRET>', 'tilopay_reconcile_secret');
+```
+
+Luego aplica
+[supabase/migrations/20261229000000_schedule_tilopay_reconcile.sql](supabase/migrations/20261229000000_schedule_tilopay_reconcile.sql)
+(activa `pg_cron` y `pg_net` y programa el job). Para ver que haria sin
+escribir nada, llama a la funcion con `{ "action": "reconcile", "dryRun": true }`
+y el header `x-reconcile-secret`. El historial de corridas esta en
+`cron.job_run_details` y la respuesta HTTP en `net._http_response`.
+
 ## Formulario de contacto (email)
 
 La pagina `/contact` usa su propio formulario (`ContactForm`), independiente del

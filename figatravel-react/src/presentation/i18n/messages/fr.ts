@@ -296,6 +296,8 @@ export const fr: Messages = {
     approvedText: 'Votre réservation est confirmée.',
     failedTitle: 'Paiement refusé',
     failedText: 'Le paiement a été refusé. Veuillez réessayer.',
+    pendingTitle: 'Paiement en cours de traitement',
+    pendingText: 'Votre banque traite encore ce paiement. Votre réservation sera confirmée automatiquement dès son approbation, inutile donc de payer à nouveau. Contactez-nous si vous avez des questions.',
   },
   legal: {
     eyebrow: 'MENTIONS LÉGALES',

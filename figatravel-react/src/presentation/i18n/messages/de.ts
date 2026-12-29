@@ -295,6 +295,8 @@ export const de: Messages = {
     approvedText: 'Deine Buchung ist bestätigt.',
     failedTitle: 'Zahlung nicht bestätigt',
     failedText: 'Die Zahlung wurde abgelehnt. Bitte versuche es erneut.',
+    pendingTitle: 'Zahlung wird verarbeitet',
+    pendingText: 'Deine Bank verarbeitet diese Zahlung noch. Deine Reservierung wird automatisch bestätigt, sobald sie genehmigt ist, du musst also nicht erneut bezahlen. Kontaktiere uns bei Fragen.',
   },
   legal: {
     eyebrow: 'RECHTLICHES',

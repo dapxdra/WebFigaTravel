@@ -295,6 +295,8 @@ export const es: Messages = {
     approvedText: 'Tu reserva ha sido confirmada.',
     failedTitle: 'Pago no aprobado',
     failedText: 'El pago fue rechazado. Inténtalo de nuevo.',
+    pendingTitle: 'Pago en proceso',
+    pendingText: 'Tu banco todavía está procesando este pago. Tu reserva se confirmará automáticamente en cuanto sea aprobado, así que no necesitas pagar de nuevo. Contáctanos si tienes alguna pregunta.',
   },
   legal: {
     eyebrow: 'LEGAL',

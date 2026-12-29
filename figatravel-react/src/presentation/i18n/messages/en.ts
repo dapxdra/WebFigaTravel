@@ -300,6 +300,8 @@ export const en = {
     approvedText: 'Your reservation has been confirmed.',
     failedTitle: 'Payment not approved',
     failedText: 'The payment was declined. Please try again.',
+    pendingTitle: 'Payment being processed',
+    pendingText: 'Your bank is still processing this payment. Your reservation will be confirmed automatically as soon as it is approved, so there is no need to pay again. Contact us if you have any questions.',
   },
   legal: {
     eyebrow: 'LEGAL',

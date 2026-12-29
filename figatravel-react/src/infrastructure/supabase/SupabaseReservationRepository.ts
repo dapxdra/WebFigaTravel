@@ -110,7 +110,7 @@ export class SupabaseReservationRepository implements ReservationRepository {
     }
 
     const result = data as { status?: string; message?: string; transactionId?: string } | null
-    if (!result?.status || (result.status !== 'paid' && result.status !== 'failed')) {
+    if (result?.status !== 'paid' && result?.status !== 'failed' && result?.status !== 'pending') {
       throw new Error('Tilopay verification did not return a valid status.')
     }
 

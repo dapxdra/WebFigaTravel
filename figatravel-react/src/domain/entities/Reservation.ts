@@ -42,7 +42,9 @@ export interface TilopaySdkSession {
 }
 
 export interface PaymentVerificationResult {
-  status: Exclude<ReservationStatus, 'pending'>
+  // 'pending': Tilopay has no final answer yet (e.g. awaiting bank
+  // authorization); a scheduled server job keeps checking it.
+  status: ReservationStatus
   message: string
   transactionId?: string
 }

@@ -43,6 +43,13 @@ export function PaymentResponsePage() {
         </div>
       ) : null}
 
+      {result?.status === 'pending' ? (
+        <div className="payment-result" data-cy="payment-result-pending">
+          <h2>{t.pendingTitle}</h2>
+          <p>{t.pendingText}</p>
+        </div>
+      ) : null}
+
       {result?.status === 'failed' ? (
         <div className="payment-result payment-result-failed" data-cy="payment-result-failed">
           <h2>{t.failedTitle}</h2>
