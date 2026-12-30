@@ -15,6 +15,9 @@
 //   GOOGLE_MAPS_SERVER_API_KEY - server key with "Routes API" enabled. Must be
 //   a different key than the browser VITE_GOOGLE_MAPS_API_KEY, because
 //   referrer-restricted browser keys are rejected on server-to-server calls.
+//   VEHICLE_BASE_COORDINATES - "lat,lng" our vehicles depart from. Private:
+//   the price covers base -> pickup -> drop-off, but the base and its distance
+//   must never be returned to the browser, stored, or committed to the repo.
 //
 // Self-contained on purpose (no ../_shared import): the Supabase bundler only
 // packages this function's own directory, so cross-folder relative imports
@@ -123,8 +126,9 @@ async function loadPricingRules(): Promise<PricingRules> {
 
 // Largest vehicle in the fleet (minibus) seats 18 passengers.
 const MAX_PASSENGERS = 18
-// Sanity bounds: Costa Rica's longest drives are ~500 km; anything outside
-// this range is a bad pick (same spot twice, or a place outside the country).
+// Sanity bounds for the customer's trip (pickup -> drop-off): Costa Rica's
+// longest drives are ~500 km; anything outside this range is a bad pick (same
+// spot twice, or a place outside the country).
 const MIN_DISTANCE_KM = 1
 const MAX_DISTANCE_KM = 700
 
@@ -215,9 +219,32 @@ function parseRouteInput(payload: Record<string, unknown>): RouteInput {
 // ---- Google Routes API ------------------------------------------------------
 const GOOGLE_ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes'
 
-interface RouteDistance {
+// The customer's own trip (pickup -> drop-off). Safe to return to the browser.
+interface TripDistance {
   distanceKm: number
   durationMinutes: number
+}
+
+interface RouteDistance {
+  trip: TripDistance
+  // Base -> pickup -> drop-off. Server-only: used just to compute the price.
+  billableKm: number
+}
+
+interface Coordinates {
+  latitude: number
+  longitude: number
+}
+
+// Fails closed: without a valid base we would undercharge every route.
+function getVehicleBase(): Coordinates {
+  const parts = (Deno.env.get('VEHICLE_BASE_COORDINATES') ?? '').split(',')
+  const [latitude, longitude] = parts.map((part) => (part.trim() === '' ? NaN : Number(part)))
+  if (parts.length !== 2 || !(Math.abs(latitude) <= 90) || !(Math.abs(longitude) <= 180)) {
+    console.error('custom-route-booking: VEHICLE_BASE_COORDINATES secret is missing or is not "lat,lng"')
+    throw new Error('Unable to calculate the price right now. Please try again.')
+  }
+  return { latitude, longitude }
 }
 
 // Small per-instance cache so repeated quotes for the same pair (typing the
@@ -261,6 +288,8 @@ async function fetchRouteDistance(originPlaceId: string, destinationPlaceId: str
     throw new Error('Missing GOOGLE_MAPS_SERVER_API_KEY secret. Set it with `supabase secrets set`.')
   }
 
+  const vehicleBase = getVehicleBase()
+
   const response = await fetch(GOOGLE_ROUTES_URL, {
     method: 'POST',
     headers: {
@@ -268,10 +297,13 @@ async function fetchRouteDistance(originPlaceId: string, destinationPlaceId: str
       'X-Goog-Api-Key': apiKey,
       // Only request the two fields we use: keeps the response small and the
       // call in the cheapest Routes API billing tier.
-      'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration',
+      'X-Goog-FieldMask': 'routes.legs.distanceMeters,routes.legs.duration',
     },
     body: JSON.stringify({
-      origin: { placeId: originPlaceId },
+      // The pickup is a stop, so Google returns two legs in a single call:
+      // [base -> pickup, pickup -> drop-off].
+      origin: { location: { latLng: vehicleBase } },
+      intermediates: [{ placeId: originPlaceId }],
       destination: { placeId: destinationPlaceId },
       travelMode: 'DRIVE',
       routingPreference: 'TRAFFIC_UNAWARE',
@@ -285,18 +317,26 @@ async function fetchRouteDistance(originPlaceId: string, destinationPlaceId: str
     throw new RoutesApiError(response.status, errorBody)
   }
 
-  const data = (await response.json()) as { routes?: { distanceMeters?: number; duration?: string }[] }
-  const route = data.routes?.[0]
+  const data = (await response.json()) as {
+    routes?: { legs?: { distanceMeters?: number; duration?: string }[] }[]
+  }
+  const legs = data.routes?.[0]?.legs
+  const tripLeg = legs?.[1]
 
-  if (!route?.distanceMeters) {
+  if (!legs || !tripLeg?.distanceMeters) {
     throw new ValidationError('We could not find a driving route between those places.')
   }
 
   // duration comes as a protobuf Duration string, e.g. "9876s".
-  const durationSeconds = Number.parseInt(route.duration ?? '0', 10) || 0
-  const value = {
-    distanceKm: roundTo(route.distanceMeters / 1000, 1),
-    durationMinutes: Math.round(durationSeconds / 60),
+  const durationSeconds = Number.parseInt(tripLeg.duration ?? '0', 10) || 0
+  // Google omits distanceMeters when it is 0 (pickup at the base itself).
+  const baseToPickupMeters = legs[0].distanceMeters ?? 0
+  const value: RouteDistance = {
+    trip: {
+      distanceKm: roundTo(tripLeg.distanceMeters / 1000, 1),
+      durationMinutes: Math.round(durationSeconds / 60),
+    },
+    billableKm: roundTo((baseToPickupMeters + tripLeg.distanceMeters) / 1000, 1),
   }
 
   if (routeCache.size >= ROUTE_CACHE_MAX_ENTRIES) {
@@ -309,7 +349,7 @@ async function fetchRouteDistance(originPlaceId: string, destinationPlaceId: str
   return value
 }
 
-interface Quote extends RouteDistance {
+interface Quote extends TripDistance {
   passengers: number
   ratePerKm: number
   amount: number
@@ -317,25 +357,26 @@ interface Quote extends RouteDistance {
 }
 
 async function buildQuote(input: RouteInput): Promise<Quote> {
-  const [route, rules] = await Promise.all([
+  const [{ trip, billableKm }, rules] = await Promise.all([
     fetchRouteDistance(input.originPlaceId, input.destinationPlaceId),
     loadPricingRules(),
   ])
 
-  if (route.distanceKm < MIN_DISTANCE_KM || route.distanceKm > MAX_DISTANCE_KM) {
+  if (trip.distanceKm < MIN_DISTANCE_KM || trip.distanceKm > MAX_DISTANCE_KM) {
     throw new ValidationError('That route is outside our service area. Contact us for a custom quote.')
   }
 
   const passengers = input.adults + input.children
-  // Priced on the rounded km shown to the customer.
-  const amount = calculatePrice(rules, route.distanceKm, passengers)
+  // Priced from our base, so the drive to the pickup is charged too.
+  const amount = calculatePrice(rules, billableKm, passengers)
 
+  // Never add billableKm here: this object is sent to the browser.
   return {
-    ...route,
+    ...trip,
     passengers,
     // Effective (average) rate per km: with distance tiers there is no single
     // rate, so we show total / km.
-    ratePerKm: roundTo(amount / route.distanceKm, 2),
+    ratePerKm: roundTo(amount / trip.distanceKm, 2),
     amount,
     currency: CURRENCY,
   }

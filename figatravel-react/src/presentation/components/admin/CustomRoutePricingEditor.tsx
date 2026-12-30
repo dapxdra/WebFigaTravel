@@ -107,7 +107,8 @@ export function CustomRoutePricingEditor() {
         <h2 id="admin-pricing-title">Custom route pricing</h2>
         <p>
           Prices for &quot;Where are you headed?&quot; routes. Rates are set for the 5-passenger
-          vehicle; bigger vehicles are calculated from them.
+          vehicle; bigger vehicles are calculated from them. The km charged include the drive from
+          our base to the pickup.
           {updatedAt ? ` Last updated ${updatedAt.slice(0, 16).replace('T', ' ')}.` : ''}
         </p>
       </div>
